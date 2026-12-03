@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in Invic does not work as expected
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      placeholder: "26.0"
+    validations:
+      required: true
+  - type: input
+    id: invic-version
+    attributes:
+      label: Invic version
+      description: Shown in the menu Invic > About Invic.
+    validations:
+      required: true
+  - type: input
+    id: claude-code-version
+    attributes:
+      label: Claude Code version
+      description: Run `claude --version` in Terminal.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log excerpt (optional)
+      description: |
+        Invic writes one log file per day to `~/Library/Application Support/Invic/Logs/`
+        (for example `2026-11-28.jsonl`). Paste only the lines around the problem.
+
+        Each line holds your request text and the AI's final reply (or the error), plus tool
+        names, timings and the model. It never holds images, audio or the access token, but
+        your request and the reply may contain personal content. Remove it before pasting.
+      render: json

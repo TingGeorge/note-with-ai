@@ -1,0 +1,101 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds Invic.app on macOS 26 (the app's minimum) and publishes it as a
+# GitHub Release, with the CHANGELOG.md section for that version as the notes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+# Named, so steps run with -o pipefail (the default bash runs without it)
+defaults:
+  run:
+    shell: bash
+
+# Same versions as ci.yml, so a release is built the way CI tests it
+env:
+  BUN_VERSION: "1.4.0"
+  # web/ runs Vite through `bun run`: without Node on PATH Bun silently runs it
+  NODE_VERSION: "22"
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Before the build, so a tag without a CHANGELOG.md section fails in seconds, not minutes.
+      # In $RUNNER_TEMP: build-app.sh wipes build/.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          notes="$RUNNER_TEMP/notes.md"
+          # From "## [<version>]" to the next "## [", without the link definitions at the end
+          awk -v heading="## [$version]" '
+            index($0, "## [") == 1 { if (found) exit; found = index($0, heading) == 1; next }
+            /^\[[^]]*\]: / { next }
+            found
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::CHANGELOG.md has no section for $version (## [$version] - date)"
+            exit 1
+          fi
+          cat >> "$notes" <<EOF
+
+          ### Opening Invic the first time
+
+          Invic is ad-hoc signed but not notarized (there is no Apple Developer ID), so macOS blocks
+          the first launch. Move Invic.app to Applications, open it once, then choose
+          System Settings › Privacy & Security › Open Anyway. Or run:
+
+          \`\`\`bash
+          xattr -dr com.apple.quarantine /Applications/Invic.app
+          \`\`\`
+
+          See [Install](${{ github.server_url }}/${{ github.repository }}#install) in the README.
+          EOF
+          cat "$notes"
+
+      - name: Runner
+        run: sw_vers && swift --version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Same key as ci.yml's macos-26 jobs: a tag can restore main's cache
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-macos-26-${{ hashFiles('web/bun.lock', 'server/bun.lock') }}
+          restore-keys: bun-macos-26-
+
+      - name: Build Invic.app
+        run: scripts/build-app.sh "$VERSION"
+
+      - name: Zip and checksum
+        working-directory: build
+        run: |
+          zip="Invic-$VERSION-macOS-arm64.zip"
+          mv Invic-macOS.zip "$zip"
+          shasum -a 256 "$zip" | tee "$zip.sha256"
+
+      # A draft: the owner checks the downloaded zip on a real Mac before publishing it
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "build/Invic-$VERSION-macOS-arm64.zip" \
+            "build/Invic-$VERSION-macOS-arm64.zip.sha256" \
+            --verify-tag \
+            --draft \
+            --title "Invic $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
