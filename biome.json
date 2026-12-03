@@ -1,0 +1,124 @@
+{
+    "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+    "files": {
+        "includes": [
+            "web/**",
+            "server/**",
+            "!**/node_modules",
+            "!web/dist",
+            "!web/licenses",
+            "!build",
+            "!docs",
+            "!.claude",
+            "!**/bun.lock"
+        ]
+    },
+    "formatter": {
+        "enabled": true,
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 100,
+        "lineEnding": "lf"
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "double",
+            "semicolons": "always",
+            "trailingCommas": "all"
+        }
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "recommended": true,
+            "style": {
+                "useBlockStatements": "warn",
+                "useConst": "error",
+                "noNestedTernary": "warn",
+                "useNamingConvention": {
+                    "level": "warn",
+                    "options": {
+                        "strictCase": false,
+                        "conventions": [
+                            {
+                                "selector": {
+                                    "kind": "objectLiteralProperty"
+                                },
+                                "formats": [
+                                    "camelCase",
+                                    "snake_case",
+                                    "CONSTANT_CASE",
+                                    "PascalCase"
+                                ]
+                            },
+                            {
+                                "selector": {
+                                    "kind": "typeProperty"
+                                },
+                                "match": "_*(.+)",
+                                "formats": ["camelCase", "snake_case", "CONSTANT_CASE"]
+                            }
+                        ]
+                    }
+                }
+            },
+            "suspicious": {
+                "noVar": "warn",
+                "noExplicitAny": "warn",
+                "noImplicitAnyLet": "warn",
+                "noArrayIndexKey": "warn",
+                "noAssignInExpressions": "warn",
+                "useIterableCallbackReturn": "warn"
+            },
+            "correctness": {
+                "noUnusedVariables": "warn",
+                "noUnusedImports": "error",
+                "useExhaustiveDependencies": "warn",
+                "noComponentHookFactories": "warn",
+                "noInnerDeclarations": "warn",
+                "useHookAtTopLevel": "warn"
+            },
+            "complexity": {
+                "noExcessiveCognitiveComplexity": {
+                    "level": "warn",
+                    "options": {
+                        "maxAllowedComplexity": 25
+                    }
+                }
+            },
+            "a11y": {
+                "useButtonType": "warn",
+                "noStaticElementInteractions": "warn",
+                "useSemanticElements": "warn"
+            }
+        }
+    },
+    "overrides": [
+        {
+            "includes": ["**/*.css"],
+            "linter": {
+                "rules": {
+                    "complexity": {
+                        "noImportantStyles": "off"
+                    },
+                    "style": {
+                        "noDescendingSpecificity": "off"
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["server/test/**", "web/test/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noNonNullAssertion": "off"
+                    },
+                    "performance": {
+                        "useDomNodeTextContent": "off"
+                    }
+                }
+            }
+        }
+    ]
+}

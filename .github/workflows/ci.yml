@@ -1,0 +1,335 @@
+name: CI
+
+# Every job runs on macOS only (the server runs only on a Mac, inside the app), on both macOS
+# versions we support: macos-26 is macOS 26 (teammates), xcode-27 is GitHub's macOS 27 image
+# (the owner; there is no macos-27 label). The app's minimum is macOS 26.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Named, so steps run with -o pipefail (the default bash runs without it): `tests | tee` fails
+# when the tests do. A job with its own defaults replaces these, so it names the shell again.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  # A pull request's new push cancels its older run; every commit pushed to main has a group of its
+  # own (its sha), so pushes in a row each get a result
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.4.0"
+  # web/ runs Vite and node --test through `bun run`: without Node on PATH Bun silently runs them
+  NODE_VERSION: "22"
+
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Runner
+        run: sw_vers && swift --version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ matrix.os }}-${{ hashFiles('web/bun.lock', 'server/bun.lock') }}
+          restore-keys: bun-${{ matrix.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: pw-${{ matrix.os }}-${{ hashFiles('web/bun.lock') }}
+
+      # The canvas tests drive the real page (web/dist) in headless Chromium (web/test/fake-app.mjs)
+      - name: Build the page
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bunx playwright-core install chromium-headless-shell
+
+      - name: Install
+        working-directory: server
+        run: bun install --frozen-lockfile
+      - name: Biome
+        working-directory: server
+        run: bun run check
+      - name: Typecheck
+        working-directory: server
+        run: bun run typecheck
+      - name: Tests
+        working-directory: server
+        run: bun test
+
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # After setup-node, so it prints the Node the tests run on
+      - name: Runner
+        run: sw_vers && node --version
+      # Only web/'s packages are installed here
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-web-${{ matrix.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-web-${{ matrix.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: pw-${{ matrix.os }}-${{ hashFiles('web/bun.lock') }}
+
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Biome
+        run: bun run check
+      - name: Build
+        run: bun run build
+      - name: THIRD_PARTY_NOTICES.md is up to date
+        run: |
+          git diff --exit-code -- ../THIRD_PARTY_NOTICES.md || {
+            echo "::error::THIRD_PARTY_NOTICES.md is out of date: run bun run build in web/ and commit it"
+            exit 1
+          }
+      - name: Typecheck
+        run: bun run typecheck
+      # The page in headless Chromium (web/test/harness.mjs has no WebKit mode; WebKit is only
+      # exercised by the real-app job, in the app's WKWebView). Some timing-sensitive subtests
+      # fail on the runners.
+      - name: Tests
+        run: |
+          bunx playwright-core install chromium-headless-shell
+          bun run test
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: mac
+    # No cache: the package has no dependencies to fetch
+    steps:
+      - uses: actions/checkout@v7
+      - name: Runner (Swift tools 6.2 or newer)
+        run: sw_vers && xcode-select -p && swift --version
+      - name: Build
+        run: swift build
+      - name: Tests
+        run: swift test
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Runner
+        run: sw_vers && swift --version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ matrix.os }}-${{ hashFiles('web/bun.lock', 'server/bun.lock') }}
+          restore-keys: bun-${{ matrix.os }}-
+      - name: Build Invic.app
+        run: scripts/build-app.sh
+      # The zip, not the .app: artifacts lose exec bits and symlinks
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Invic-macOS-${{ matrix.os }}
+          path: build/Invic-macOS.zip
+          retention-days: 3
+
+  real-app:
+    # The web/test/*-mac* tests and mouse.swift send real keys and clicks to the frontmost app:
+    # only ever on a CI runner, never on a person's Mac.
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      APP: ${{ github.workspace }}/build/Invic.app
+      # Short: the bridge socket's path must stay under macOS's 104-byte limit
+      INVIC_HOME: /tmp/invic-ci
+      EXCALIDRAW_APP_PATH: ${{ github.workspace }}/build/Invic.app
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: Invic-macOS-${{ matrix.os }}
+          path: build
+      - name: Unpack the app
+        working-directory: build
+        run: ditto -x -k Invic-macOS.zip . && codesign --verify --deep --strict Invic.app
+
+      - name: Accessibility permission (System Events and posted mouse events need it)
+        run: |
+          sw_vers
+          cat > "$RUNNER_TEMP/trusted.swift" <<'SWIFT'
+          import ApplicationServices
+          import CoreGraphics
+          import Foundation
+          // To stderr: only the Accessibility answer goes into $trusted. A report, not a check:
+          // the screenshots on xcode-27 come out blank.
+          fputs("CGPreflightScreenCaptureAccess: \(CGPreflightScreenCaptureAccess())\n", stderr)
+          print(AXIsProcessTrusted())
+          SWIFT
+          trusted="$(swift "$RUNNER_TEMP/trusted.swift")"
+          echo "AXIsProcessTrusted: $trusted"
+          if ! osascript -e 'tell application "System Events" to get name of first process' ; then
+            echo "::error::${{ matrix.os }}: osascript cannot drive System Events (no Accessibility/Automation permission on this runner image)"
+            exit 1
+          fi
+          if [ "$trusted" != "true" ]; then
+            echo "::error::${{ matrix.os }}: this runner's processes are not trusted for Accessibility, so posted mouse events would be dropped"
+            exit 1
+          fi
+
+      # Without Claude Code the app opens the Setup check at launch and keeps it up until Claude
+      # Code is found (by design), covering the canvas. A stub in the first place the app looks
+      # answers its two checks (--version, auth status --json); no test sends an AI request.
+      - name: Stub Claude Code
+        run: |
+          mkdir -p ~/.local/bin
+          cat > ~/.local/bin/claude <<'SH'
+          #!/bin/sh
+          case "$*" in
+            --version) echo "2.1.400 (Claude Code)" ;;
+            "auth status --json") echo '{"loggedIn": true}' ;;
+            *) echo "CI stub: claude $* is not supported" >&2; exit 1 ;;
+          esac
+          SH
+          chmod +x ~/.local/bin/claude
+
+      # ui-mac.test.mjs needs a note open with a few shapes in its drawing (see its header).
+      - id: launch
+        name: Open a note in the app
+        run: |
+          note="$RUNNER_TEMP/notes/diagram"
+          mkdir -p "$note" "$INVIC_HOME"
+          cp test/agent-sdk.excalidraw "$note/diagram.excalidraw"
+          open --env "INVIC_HOME=$INVIC_HOME" -a "$APP" "$note/diagram.excalidraw"
+          for i in $(seq 1 60); do
+            if [ -S "$INVIC_HOME/bridge.sock" ] && node test/bridge-call.mjs "$INVIC_HOME/bridge.sock" status > "$RUNNER_TEMP/status.json" 2>/dev/null && grep -q '"elementCount": [1-9]' "$RUNNER_TEMP/status.json"; then
+              cat "$RUNNER_TEMP/status.json"
+              # The window opens filling the runner's small screen (1024 × 768); leave room
+              # around it so dragging it (ui-mac.test.mjs) is not held back by the screen's edges
+              osascript -e 'tell application "System Events" to tell process "Invic" to set size of front window to {960, 600}' \
+                -e 'tell application "System Events" to tell process "Invic" to set position of front window to {20, 40}'
+              sleep 3
+              screencapture -x "$RUNNER_TEMP/launched.png"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/status.json" || true
+          screencapture -x "$RUNNER_TEMP/launch-failed.png" || true
+          echo "::error::the note did not open in the app within 60 s"
+          exit 1
+
+      - name: Real clicks on the window (ui-mac.test.mjs)
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        run: node --test test/ui-mac.test.mjs
+
+      # Takes a screenshot to look at (emoji-zoom.png); nothing measures the sharpness
+      - name: Emoji on a zoomed-in canvas, screenshot only (emoji-mac.mjs)
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        run: node test/emoji-mac.mjs
+
+      # A report, not a check (its header: "it doesn't fail the build"); a crash still shows as a warning
+      - name: Energy report (energy-mac.mjs)
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        run: |
+          node test/energy-mac.mjs || echo "::warning::energy-mac.mjs exited with $? (report incomplete)"
+
+      - name: Diagnostics, accessibility tree and a screenshot
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        run: |
+          node test/bridge-call.mjs "$INVIC_HOME/bridge.sock" diagnostics | tee "$RUNNER_TEMP/diagnostics.json" || true
+          screencapture -x "$RUNNER_TEMP/final.png" || true
+          swift test/ax-tree.swift Invic | tee "$RUNNER_TEMP/ax-tree.txt" || true
+
+      - name: The app quits on SIGTERM
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        run: |
+          # Else the check below that it stopped would pass without it ever running
+          pgrep -x invic-server > /dev/null || { echo "::error::invic-server is not running"; exit 1; }
+          pkill -TERM -x Invic
+          for i in $(seq 1 50); do pgrep -x Invic > /dev/null || break; sleep 0.2; done
+          if pgrep -x Invic > /dev/null; then
+            echo "::error::Invic did not quit on SIGTERM"
+            exit 1
+          fi
+          for i in $(seq 1 25); do pgrep -x invic-server > /dev/null || break; sleep 0.2; done
+          if pgrep -x invic-server > /dev/null; then
+            echo "::error::invic-server is still running after Invic quit"
+            exit 1
+          fi
+          echo "Invic and invic-server quit"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: real-app-screens-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/*.png
+            ${{ runner.temp }}/*.json
+            ${{ runner.temp }}/ax-tree.txt
+            ${{ env.INVIC_HOME }}/Logs/*.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
