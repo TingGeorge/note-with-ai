@@ -63,6 +63,10 @@ The canvas tests drive the real page in Chromium: build `web/dist` first, and in
 
 Formatting and lint: `bun run check` in `server/` and `web/` (Biome).
 
+## How it was built
+
+The development history is public in [better-ai-note](https://github.com/TingGeorge/better-ai-note): the design documents, plans, handoff notes, experiments, Figma exports and the launch-film project, built with Claude Code agents. This repository holds only what you need to build and use the app.
+
 ## Bugs and ideas
 
 Open an [issue](https://github.com/TingGeorge/note-with-ai/issues). The Help dialog in the app links here too ("Found an issue? Submit").
@@ -108,6 +112,10 @@ open build/Invic.app
 ### 架構
 
 `mac/` 是 Swift 外殼（視窗、選單、開檔存檔、設定、錄音、啟動伺服器），`web/` 是 App 裡顯示的畫布和所有畫面，`server/` 是包在 App 裡的 Bun 伺服器（Claude Agent SDK、畫布工具、每份筆記的記憶）。AI 改的東西先放在草稿，做完才一次放上畫布。
+
+### 開發紀錄
+
+完整的開發過程公開在 [better-ai-note](https://github.com/TingGeorge/better-ai-note)：設計文件、計畫、交接筆記、實驗、Figma 匯出和發佈影片的專案，都是和 Claude Code 的 agent 一起做的。這個倉庫只放 build 和使用 App 需要的東西。
 
 ### 回報問題
 
